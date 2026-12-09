@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart KYC Vision & Biometrics Inspector</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --green: #10b981;
+      --yellow: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    header h1 { margin: 0; font-size: 22px; font-weight: 600; }
+    header span { color: var(--muted); font-size: 14px; }
+    .grid {
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      gap: 24px;
+    }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .card h2 {
+      margin: 0 0 16px 0;
+      font-size: 16px;
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+    .drop-zone {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 18px;
+      text-align: center;
+      cursor: pointer;
+      transition: 0.2s;
+      margin-bottom: 16px;
+      position: relative;
+      background: rgba(15, 23, 42, 0.4);
+    }
+    .drop-zone:hover, .drop-zone.dragover {
+      border-color: var(--accent);
+      background: rgba(59, 130, 246, 0.08);
+    }
+    .drop-zone p { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+    .drop-zone strong { font-size: 14px; color: var(--text); }
+    .drop-zone img {
+      max-width: 100%;
+      max-height: 140px;
+      border-radius: 6px;
+      margin-top: 10px;
+      display: none;
+      object-fit: contain;
+    }
+    button.primary {
+      width: 100%;
+      padding: 13px;
+      background: var(--accent);
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+    button.primary:hover { background: var(--accent-hover); }
+    button.primary:disabled { background: #475569; cursor: not-allowed; }
+    .status-banner {
+      padding: 16px;
+      border-radius: 10px;
+      margin-bottom: 20px;
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.6);
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .badge {
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+    }
+    .badge.GREEN { background: rgba(16, 185, 129, 0.2); color: var(--green); border: 1px solid var(--green); }
+    .badge.YELLOW { background: rgba(245, 158, 11, 0.2); color: var(--yellow); border: 1px solid var(--yellow); }
+    .badge.RED { background: rgba(239, 68, 68, 0.2); color: var(--red); border: 1px solid var(--red); }
+    .badge.WAIT { background: rgba(148, 163, 184, 0.2); color: var(--muted); border: 1px solid var(--border); }
+
+    .metrics-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .metric-box {
+      background: rgba(15, 23, 42, 0.6);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .metric-box label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .metric-box .val { font-size: 15px; font-weight: 600; }
+    .progress-bar {
+      height: 8px;
+      background: #334155;
+      border-radius: 4px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.5s ease, background 0.3s;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .form-group { display: flex; flex-direction: column; }
+    .form-group.full { grid-column: span 2; }
+    .form-group label { font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+    .form-group input {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+    .form-group input:focus { outline: none; border-color: var(--accent); }
+    .loader {
+      display: none;
+      text-align: center;
+      margin-top: 12px;
+      font-size: 13px;
+      color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Smart KYC Vision & Biometrics Inspector</h1>
+        <span>Yandex Vision OCR + YandexGPT + Local DeepFace 1:1 + EXIF Forensics</span>
+      </div>
+      <div style="font-size: 13px; color: #10b981;">● API Контур активен</div>
+    </header>
+
+    <div class="grid">
+      <!-- Левая колонка: Загрузка фото -->
+      <div class="card">
+        <h2>1. Загрузка документов</h2>
+
+        <div class="drop-zone" id="docZone">
+          <strong>Фото паспорта (разворот)</strong>
+          <p>Перетащите файл сюда или нажмите для выбора</p>
+          <input type="file" id="docInput" accept="image/*" hidden />
+          <img id="docPreview" alt="Паспорт" />
+        </div>
+
+        <div class="drop-zone" id="selfieZone">
+          <strong>Селфи клиента (Liveness)</strong>
+          <p>Перетащите фото лица сюда или нажмите</p>
+          <input type="file" id="selfieInput" accept="image/*" hidden />
+          <img id="selfiePreview" alt="Селфи" />
+        </div>
+
+        <button class="primary" id="submitBtn" onclick="runKycCheck()">Распознать и проверить</button>
+        <div class="loader" id="loader">⏳ Выполняется OCR, биометрия лица и антифрод-анализ...</div>
+      </div>
+
+      <!-- Правая колонка: Вердикт и автозаполнение -->
+      <div class="card">
+        <h2>2. Результат проверки и анкета клиента</h2>
+
+        <div class="status-banner">
+          <span class="badge WAIT" id="statusBadge">ОЖИДАНИЕ</span>
+          <div id="summaryText" style="font-size: 14px; line-height: 1.4;">
+            Загрузите фото паспорта и селфи слева, чтобы запустить автоматическое заполнение формы и антифрод-скрининг.
+          </div>
+        </div>
+
+        <div class="metrics-row">
+          <div class="metric-box">
+            <label>Биометрия (схожесть паспорта и селфи)</label>
+            <div class="val" id="bioText">—</div>
+            <div class="progress-bar"><div class="progress-fill" id="bioBar"></div></div>
+          </div>
+          <div class="metric-box">
+            <label>Криминалистика файлов (EXIF / Редакторы)</label>
+            <div class="val" id="forensicsText" style="font-size: 13px; font-weight: 500;">—</div>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Фамилия</label>
+            <input type="text" id="last_name" placeholder="Автозаполнение..." />
+          </div>
+          <div class="form-group">
+            <label>Имя</label>
+            <input type="text" id="first_name" placeholder="Автозаполнение..." />
+          </div>
+          <div class="form-group">
+            <label>Отчество</label>
+            <input type="text" id="middle_name" placeholder="Автозаполнение..." />
+          </div>
+          <div class="form-group">
+            <label>Дата рождения</label>
+            <input type="text" id="birth_date" placeholder="ДД.ММ.ГГГГ" />
+          </div>
+          <div class="form-group">
+            <label>Серия паспорта</label>
+            <input type="text" id="series" placeholder="0000" />
+          </div>
+          <div class="form-group">
+            <label>Номер паспорта</label>
+            <input type="text" id="number" placeholder="000000" />
+          </div>
+          <div class="form-group">
+            <label>Дата выдачи</label>
+            <input type="text" id="issue_date" placeholder="ДД.ММ.ГГГГ" />
+          </div>
+          <div class="form-group">
+            <label>Код подразделения</label>
+            <input type="text" id="subdivision" placeholder="000-000" />
+          </div>
+          <div class="form-group full">
+            <label>Кем выдан</label>
+            <input type="text" id="issued_by" placeholder="Наименование органа выдачи..." />
+          </div>
+          <div class="form-group full">
+            <label>Место рождения</label>
+            <input type="text" id="birth_place" placeholder="Город / регион..." />
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Адрес твоего активного Webhook в n8n
+    const WEBHOOK_URL = 'http://localhost:5678/webhook/kyc-vision-check';
+
+    let docBase64 = '';
+    let selfieBase64 = '';
+
+    function setupDropZone(zoneId, inputId, previewId, onLoaded) {
+      const zone = document.getElementById(zoneId);
+      const input = document.getElementById(inputId);
+      const preview = document.getElementById(previewId);
+
+      zone.addEventListener('click', () => input.click());
+      zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('dragover'); });
+      zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+      zone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        zone.classList.remove('dragover');
+        if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+      });
+      input.addEventListener('change', () => {
+        if (input.files.length) handleFile(input.files[0]);
+      });
+
+            function handleFile(file) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          preview.src = reader.result;
+          preview.style.display = 'inline-block';
+          const cleanBase64 = reader.result.split(',')[1];
+          onLoaded(cleanBase64);
+        };
+        reader.readAsDataURL(file);
+      }
+    }
+
+    setupDropZone('docZone', 'docInput', 'docPreview', (b64) => docBase64 = b64);
+    setupDropZone('selfieZone', 'selfieInput', 'selfiePreview', (b64) => selfieBase64 = b64);
+
+    async function runKycCheck() {
+      if (!docBase64) {
+        alert('Пожалуйста, сначала загрузите фото паспорта!');
+        return;
+      }
+
+      const btn = document.getElementById('submitBtn');
+      const loader = document.getElementById('loader');
+      btn.disabled = true;
+      loader.style.display = 'block';
+
+      try {
+        const response = await fetch(WEBHOOK_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            document_base64: docBase64,
+            selfie_base64: selfieBase64
+          })
+        });
+
+        if (!response.ok) throw new Error(`Ошибка сервера: ${response.status}`);
+        const data = await response.json();
+
+        const badge = document.getElementById('statusBadge');
+        badge.className = 'badge ' + (data.overall_status || 'YELLOW');
+        badge.textContent = data.overall_status || 'ПРОВЕРЕНО';
+        document.getElementById('summaryText').textContent = data.summary || 'Проверка завершена.';
+
+        const bio = data.biometrics || {};
+        const sim = bio.similarity_percent || 0;
+        document.getElementById('bioText').textContent = `${sim}% — ${bio.status || 'НЕТ ДАННЫХ'}`;
+        const bioBar = document.getElementById('bioBar');
+        bioBar.style.width = `${sim}%`;
+        bioBar.style.background = bio.match ? 'var(--green)' : 'var(--red)';
+
+        const docF = data.forensics?.document || {};
+        const selF = data.forensics?.selfie || {};
+        document.getElementById('forensicsText').innerHTML =
+          `Паспорт: <b>${docF.software || 'OK'}</b> (${docF.device || '—'})<br>` +
+          `Селфи: <b>${selF.software || 'OK'}</b> (${selF.device || '—'})`;
+
+        const p = data.passport || {};
+        const fields = ['last_name', 'first_name', 'middle_name', 'birth_date', 'series', 'number', 'issue_date', 'subdivision', 'issued_by', 'birth_place'];
+        fields.forEach(id => {
+          document.getElementById(id).value = p[id] || '';
+        });
+
+      } catch (err) {
+        alert('Ошибка связи с n8n: ' + err.message + '\nПроверь, что воркфлоу в n8n переключен в Active и запущен Python-сервер.');
+      } finally {
+        btn.disabled = false;
+        loader.style.display = 'none';
+      }
+    }
+  </script>
+</body>
+</html>
+

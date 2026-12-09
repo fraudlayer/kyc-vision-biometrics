@@ -1,0 +1,284 @@
+{
+  "name": "Smart KYC Vision",
+  "nodes": [
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://llm.api.cloud.yandex.net/foundationModels/v1/completion",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Api-Key YOUR_YANDEX_API_KEY"
+            },
+            {
+              "name": "x-folder-id",
+              "value": "YOUR_FOLDER_ID"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  \"modelUri\": \"gpt://YOUR_FOLDER_ID/yandexgpt-lite/latest\",\n  \"completionOptions\": {\n    \"stream\": false,\n    \"temperature\": 0.1,\n    \"maxTokens\": 1000\n  },\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"text\": \"Ты старший аналитик KYC и антифрода. Проверь данные распознанного паспорта РФ, криминалистическую проверку файлов и результат биометрической сверки лица (biometrics). 1. Приведи ФИО, место рождения и орган выдачи в правильный регистр (Заглавные буквы в начале слов, аббревиатуры МВД/ОВД заглавными). 2. Раздели номер паспорта (10 цифр) на серию (4 цифры) и номер (6 цифр). 3. Проверь логику дат (возраст выдачи >= 14 лет). 4. Если biometrics.match === false (SELFIE_MISMATCH) или найдены следы редакторов — обязательно ставь status: RED и укажи причину в summary. Верни ответ строго в формате чистого JSON без markdown-оберток с ключами: status (GREEN, YELLOW или RED), summary (краткий вывод для оператора), normalized_passport (last_name, first_name, middle_name, series, number, birth_date, birth_place, issue_date, issued_by, subdivision).\"\n    },\n    {\n      \"role\": \"user\",\n      \"text\": JSON.stringify({\n        passport_fields: $('Code').first().json.passport_fields,\n        forensics: $('Code').first().json.forensics,\n        biometrics: $json\n      })\n    }\n  ]\n}) }}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        -360
+      ],
+      "id": "a45c5357-fbaf-4dc9-b042-3213fe45812d",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "formTitle": "Загрузка документа KYC",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "document",
+              "fieldType": "file"
+            },
+            {
+              "fieldLabel": "selfie",
+              "fieldType": "file",
+              "multipleFiles": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        -840,
+        -160
+      ],
+      "id": "5dfe8d06-02d8-415f-8cb5-7487372290ea",
+      "name": "On form submission",
+      "webhookId": "60f31db9-7ea4-4e31-ae4a-7a20cccd122f"
+    },
+    {
+      "parameters": {
+        "operation": "binaryToPropery",
+        "binaryPropertyName": "document",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        -660,
+        -200
+      ],
+      "id": "504ce281-7304-4cab-a035-7e719c904ae6",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://ocr.api.cloud.yandex.net/ocr/v1/recognizeText",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Api-Key Api-Key YOUR_YANDEX_API_KEY"
+            },
+            {
+              "name": "x-folder-id",
+              "value": "YOUR_FOLDER_ID"
+            },
+            {
+              "name": "x-data-logging-enabled",
+              "value": "true"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"mimeType\": \"PNG\",\n  \"languageCodes\": [\"ru\", \"en\"],\n  \"model\": \"passport\",\n  \"content\": \"{{ $json.body?.document_base64 || $('Extract from File').first().json.data }}\"\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -380,
+        -360
+      ],
+      "id": "e4034f16-887b-46ae-a851-cf6aed8d3c77",
+      "name": "HTTP Request1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ocrData = $input.first().json.result?.textAnnotation || {};\nconst rawEntities = ocrData.entities || [];\n\n// 1. Собираем поля паспорта от Yandex Vision\nconst passportFields = {};\nfor (const entity of rawEntities) {\n  passportFields[entity.name] = entity.text;\n}\n\n// 2. Функция криминалистики файла (поиск устройства и редакторов)\nfunction analyzeFileMetadata(base64Str, fileNameLabel) {\n  const result = {\n    file: fileNameLabel,\n    risk_flag: 'GREEN',\n    device: 'Не определено (скриншот или сжатие)',\n    software: 'Чисто (редакторы не найдены)',\n    warnings: []\n  };\n\n  if (!base64Str) {\n    result.risk_flag = 'YELLOW';\n    result.warnings.push('Файл не найден');\n    return result;\n  }\n\n  try {\n    const chunk = Buffer.from(base64Str.slice(0, 50000), 'base64').toString('latin1');\n    \n    // Поиск графических редакторов\n    const editors = ['Adobe Photoshop', 'Photoshop', 'GIMP', 'Canva', 'PicsArt', 'Snapseed', 'Figma', 'Corel'];\n    const foundEditors = editors.filter(ed => chunk.toLowerCase().includes(ed.toLowerCase()));\n    if (foundEditors.length > 0) {\n      result.risk_flag = 'RED';\n      result.software = foundEditors.join(', ');\n      result.warnings.push(`Обнаружены следы редактора: ${foundEditors.join(', ')}`);\n    }\n\n    // Поиск модели устройства\n    const devices = ['iPhone', 'Samsung', 'SM-', 'Xiaomi', 'Redmi', 'POCO', 'HUAWEI', 'Honor', 'Pixel', 'Realme', 'OPPO', 'Vivo'];\n    const foundDevices = devices.filter(dev => chunk.includes(dev));\n    if (foundDevices.length > 0) {\n      result.device = [...new Set(foundDevices)].join(' / ');\n    }\n  } catch (e) {\n    result.warnings.push('Ошибка чтения метаданных');\n  }\n\n  return result;\n}\n\n// 3. Берем картинки откуда угодно (с сайта Webhook или из формы)\nlet docBase64 = '';\nlet selfieBase64 = '';\n\ntry {\n  const whBody = $('Webhook').first().json.body;\n  if (whBody && whBody.document_base64) {\n    docBase64 = whBody.document_base64;\n    selfieBase64 = whBody.selfie_base64 || '';\n  }\n} catch (e) {}\n\nif (!docBase64) {\n  try {\n    docBase64 = $('Extract from File').first().json.data || '';\n    const selfieBinary = $('On form submission').first().binary?.selfie;\n    selfieBase64 = selfieBinary ? selfieBinary.data : '';\n  } catch (e) {}\n}\n\nconst docForensics = analyzeFileMetadata(docBase64, 'Паспорт (document)');\nconst selfieForensics = analyzeFileMetadata(selfieBase64, 'Селфи (selfie)');\n\nreturn [\n  {\n    json: {\n      passport_fields: passportFields,\n      forensics: {\n        document: docForensics,\n        selfie: selfieForensics\n      }\n    }\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -200,
+        -360
+      ],
+      "id": "1d73a8b9-1292-4c81-94bc-f274829aee65",
+      "name": "Code"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8001/verify-face",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  \"document_base64\": $('Webhook').isExecuted ? $('Webhook').first().json.body.document_base64 : $('On form submission').first().binary.document.data,\n  \"selfie_base64\": $('Webhook').isExecuted ? $('Webhook').first().json.body.selfie_base64 : $('On form submission').first().binary.selfie.data\n}) }}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        -360
+      ],
+      "id": "10e4013a-3e3a-4f5b-a08d-e66269394303",
+      "name": "HTTP Request2"
+    },
+    {
+      "parameters": {
+        "jsCode": "const gptRawText = $input.first().json.result?.alternatives?.[0]?.message?.text || '{}';\n\n// Очищаем ответ Яндекса от markdown-оберток ```json ... ```\nconst cleanedJsonStr = gptRawText.replace(/```json/gi, '').replace(/```/g, '').trim();\n\nlet gptResult = {\n  status: 'YELLOW',\n  summary: 'Не удалось распарсить ответ LLM',\n  normalized_passport: {}\n};\n\ntry {\n  gptResult = JSON.parse(cleanedJsonStr);\n} catch (e) {\n  gptResult.summary = gptRawText;\n}\n\n// Забираем данные из узлов Криминалистики (Code) и Биометрии (HTTP Request2)\nconst forensicsData = $('Code').first().json.forensics || {};\nconst biometricsData = $('HTTP Request2').first().json || {};\n\nreturn [\n  {\n    json: {\n      overall_status: gptResult.status || 'YELLOW',\n      summary: gptResult.summary || '',\n      passport: gptResult.normalized_passport || {},\n      biometrics: {\n        match: biometricsData.match ?? false,\n        similarity_percent: biometricsData.similarity_percent ?? 0,\n        status: biometricsData.status || 'UNKNOWN',\n        reason: biometricsData.reason || ''\n      },\n      forensics: forensicsData\n    }\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        -360
+      ],
+      "id": "693c3e01-f349-4eff-90b4-a6664a2b52a8",
+      "name": "Code1"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "kyc-vision-check",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        -520
+      ],
+      "id": "c5dd2478-51c4-4da8-b4ab-b82c07e0e051",
+      "name": "Webhook",
+      "webhookId": "e3a4ad40-cf50-452f-bfec-ff95ee1de75b"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        -360
+      ],
+      "id": "fc13268c-7617-4125-997c-c1f2f98580a0",
+      "name": "Respond to Webhook"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Code1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        []
+      ]
+    },
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request2": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code1": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "3ddb285f-99ee-4e44-b710-113334323331",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "b2ec42ff3ac4ace07ab3d60c79efa7fc0f1605fb92ad85d74c36a843ef7e2a84"
+  },
+  "id": "qQPHhWKbFwDUTMZt",
+  "tags": []
+}
